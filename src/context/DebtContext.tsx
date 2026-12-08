@@ -71,7 +71,7 @@ export function DebtProvider({
   }, [debts, isLoaded]); 
   
   const addDebt = useCallback((newDebt: NewDebt) => {
-    const id = createId();
+    const id = createId('debt');
   }, []);
 
   return (

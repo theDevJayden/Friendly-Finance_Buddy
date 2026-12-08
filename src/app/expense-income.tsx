@@ -164,7 +164,7 @@ export default function ExpenseIncomeScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
           ListHeaderComponent={listHeader}
-          ListEmptyComponent={emptyState}
+          ListEmptyComponent={emptyState ?? undefined}
           renderSectionHeader={({ section }) => (
             <View className="flex-row items-center justify-between pb-2 pt-4">
               <Text className="font-jakarta-semibold text-[12px] text-on-surface-variant">
