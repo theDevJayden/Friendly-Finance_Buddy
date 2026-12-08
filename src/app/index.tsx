@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { Link, router } from 'expo-router';
+import { Link } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import FriendlyLogo from '../components/FriendlyLogo';
+import { useAuth } from '../context/AuthContext';
 
 function EyeIcon({ color }: { color: string }) {
   return (
@@ -33,7 +34,6 @@ function LockIcon() {
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const LOGIN_URL = 'https://jsonplaceholder.typicode.com/posts';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
@@ -42,6 +42,7 @@ export default function LoginScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSuccess, setIsSuccess] = useState(false);
+  const { signIn } = useAuth();
 
   function validateEmail(value: string) {
     const clean = value.trim();
@@ -69,28 +70,13 @@ export default function LoginScreen() {
     setIsLoading(true);
 
     try {
-      const response = await fetch(LOGIN_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Request failed (${response.status})`);
-      }
-
-      const data = await response.json();
-      console.log(data);
-
-      if (data.id) {
-        setIsSuccess(true);
-        router.replace('/home');
-      } else {
-        setErrorMessage('Login failed');
-      }
+      await signIn(email, password);
+      setIsSuccess(true);
     } catch (error) {
-      console.log('API error:', error);
-      setErrorMessage('Something went wrong. Please try again.');
+      console.log('Login error:', error);
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Something went wrong. Please try again.',
+      );
     } finally {
       setIsLoading(false);
     }

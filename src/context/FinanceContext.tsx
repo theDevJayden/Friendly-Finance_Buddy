@@ -1,5 +1,13 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  setDoc,
+} from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { getFirestoreErrorMessage } from '../lib/authErrors';
 import {
   Category,
   createId,
@@ -10,8 +18,6 @@ import {
   sortNewestFirst,
 } from '../utils/entries';
 
-const ENTRIES_KEY = 'entries';
-const LEGACY_CATEGORIES_KEY = 'customCategories';
 const KNOWN_CATEGORY_IDS = new Set(DEFAULT_CATEGORIES.map((c) => c.id));
 
 type NewEntry = Omit<Entry, 'id' | 'createdAt'>;
@@ -20,6 +26,7 @@ type FinanceContextValue = {
   entries: Entry[];
   categories: Category[];
   isLoaded: boolean;
+  error: string | null;
   addEntry: (entry: NewEntry) => void;
   updateEntry: (id: string, entry: NewEntry) => void;
   deleteEntry: (id: string) => void;
@@ -28,62 +35,85 @@ type FinanceContextValue = {
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
 
-function readList<T>(raw: string | null, guard: (value: unknown) => value is T): T[] {
-  if (raw === null) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter(guard) : [];
-  } catch {
-    return [];
-  }
-}
-
 function withKnownCategory(entry: Entry): Entry {
   if (entry.type === 'income') return entry.categoryId === null ? entry : { ...entry, categoryId: null };
   if (entry.categoryId !== null && KNOWN_CATEGORY_IDS.has(entry.categoryId)) return entry;
   return { ...entry, categoryId: OTHERS_CATEGORY_ID };
 }
 
-export function FinanceProvider({ children }: { children: ReactNode }) {
+function entriesRef(userId: string) {
+  return collection(db, 'users', userId, 'entries');
+}
+
+export function FinanceProvider({ children, userId }: { children: ReactNode; userId: string | null }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let active = true;
-    AsyncStorage.removeItem(LEGACY_CATEGORIES_KEY).catch(() => undefined);
-    AsyncStorage.getItem(ENTRIES_KEY)
-      .then((rawEntries) => {
-        if (!active) return;
-        setEntries(sortNewestFirst(readList(rawEntries, isStoredEntry).map(withKnownCategory)));
-      })
-      .catch((error) => console.log('Could not load finance data:', error))
-      .finally(() => {
-        if (active) setIsLoaded(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (userId === null) {
+      setEntries([]);
+      setIsLoaded(true);
+      setError(null);
+      return;
+    }
 
-  useEffect(() => {
-    if (!isLoaded) return;
-    AsyncStorage.setItem(ENTRIES_KEY, JSON.stringify(entries)).catch((error) =>
-      console.log('Could not save entries:', error),
+    setIsLoaded(false);
+    const unsubscribe = onSnapshot(
+      entriesRef(userId),
+      (snapshot) => {
+        const loaded = snapshot.docs
+          .map((entryDoc) => ({ ...entryDoc.data(), id: entryDoc.id }))
+          .filter(isStoredEntry)
+          .map(withKnownCategory);
+        setEntries(sortNewestFirst(loaded));
+        setIsLoaded(true);
+        setError(null);
+      },
+      (snapshotError) => {
+        console.log('Could not load entries:', snapshotError);
+        setError(getFirestoreErrorMessage(snapshotError));
+        setIsLoaded(true);
+      },
     );
-  }, [entries, isLoaded]);
 
-  const addEntry = useCallback((entry: NewEntry) => {
-    const created: Entry = { ...entry, id: createId('tx'), createdAt: new Date().toISOString() };
-    setEntries((prev) => sortNewestFirst([created, ...prev]));
-  }, []);
+    return unsubscribe;
+  }, [userId]);
 
-  const updateEntry = useCallback((id: string, entry: NewEntry) => {
-    setEntries((prev) => sortNewestFirst(prev.map((e) => (e.id === id ? { ...e, ...entry } : e))));
-  }, []);
+  const addEntry = useCallback(
+    (entry: NewEntry) => {
+      if (userId === null) return;
+      const id = createId('tx');
+      const created: Entry = { ...entry, id, createdAt: new Date().toISOString() };
+      setDoc(doc(entriesRef(userId), id), created).catch((error_) => {
+        console.log('Could not save entry:', error_);
+        setError(getFirestoreErrorMessage(error_));
+      });
+    },
+    [userId],
+  );
 
-  const deleteEntry = useCallback((id: string) => {
-    setEntries((prev) => prev.filter((e) => e.id !== id));
-  }, []);
+  const updateEntry = useCallback(
+    (id: string, entry: NewEntry) => {
+      if (userId === null) return;
+      setDoc(doc(entriesRef(userId), id), entry, { merge: true }).catch((error_) => {
+        console.log('Could not update entry:', error_);
+        setError(getFirestoreErrorMessage(error_));
+      });
+    },
+    [userId],
+  );
+
+  const deleteEntry = useCallback(
+    (id: string) => {
+      if (userId === null) return;
+      deleteDoc(doc(entriesRef(userId), id)).catch((error_) => {
+        console.log('Could not delete entry:', error_);
+        setError(getFirestoreErrorMessage(error_));
+      });
+    },
+    [userId],
+  );
 
   const getCategory = useCallback(
     (id: string | null) => (id === null ? undefined : DEFAULT_CATEGORIES.find((c) => c.id === id)),
@@ -91,8 +121,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ entries, categories: DEFAULT_CATEGORIES, isLoaded, addEntry, updateEntry, deleteEntry, getCategory }),
-    [entries, isLoaded, addEntry, updateEntry, deleteEntry, getCategory],
+    () => ({
+      entries,
+      categories: DEFAULT_CATEGORIES,
+      isLoaded,
+      error,
+      addEntry,
+      updateEntry,
+      deleteEntry,
+      getCategory,
+    }),
+    [entries, isLoaded, error, addEntry, updateEntry, deleteEntry, getCategory],
   );
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;

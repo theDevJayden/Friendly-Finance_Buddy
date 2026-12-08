@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import {
   KeyboardAvoidingView,
@@ -19,7 +18,11 @@ import FriendlyLogo from '../components/FriendlyLogo';
 import Icon from '../components/Icon';
 import MonthlyOverviewCard from '../components/MonthlyOverviewCard';
 import TransactionRow from '../components/TransactionRow';
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
+import { getFirestoreErrorMessage } from '../lib/authErrors';
+import { db } from '../lib/firebase';
 import { formatShortDay, getMonthTotals } from '../utils/entries';
 import {
   BudgetLevel,
@@ -30,7 +33,6 @@ import {
 } from '../utils/budget';
 
 const DEFAULT_CAP = 10000000;
-const STORAGE_KEY = 'budgetCap';
 const RECENT_COUNT = 3;
 
 const RING_RADIUS = 48;
@@ -73,26 +75,34 @@ const QUICK_ACTIONS = [
 
 export default function HomeScreen() {
   const { entries, getCategory, isLoaded } = useFinance();
+  const { user, logOut } = useAuth();
+  const userId = user?.uid ?? null;
   const totals = getMonthTotals(entries);
   const recent = entries.slice(0, RECENT_COUNT);
   const [cap, setCap] = useState(DEFAULT_CAP);
   const [modalVisible, setModalVisible] = useState(false);
   const [capInput, setCapInput] = useState('');
   const [capError, setCapError] = useState('');
+  const [budgetError, setBudgetError] = useState('');
 
   useEffect(() => {
-    let active = true;
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((stored) => {
-        if (!active || stored === null) return;
-        const parsed = parseBudgetCap(stored);
-        if (parsed !== null) setCap(parsed);
-      })
-      .catch((error) => console.log('Could not load budget cap:', error));
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (userId === null) return;
+    const unsubscribe = onSnapshot(
+      doc(db, 'users', userId, 'settings', 'budget'),
+      (snapshot) => {
+        const stored = snapshot.data()?.cap;
+        if (typeof stored === 'number' && Number.isSafeInteger(stored) && stored > 0) {
+          setCap(stored);
+        }
+        setBudgetError('');
+      },
+      (error) => {
+        console.log('Could not load budget cap:', error);
+        setBudgetError(getFirestoreErrorMessage(error));
+      },
+    );
+    return unsubscribe;
+  }, [userId]);
 
   const summary = getBudgetSummary(totals.expenses, cap);
   const levelStyle = LEVEL_STYLES[summary.level];
@@ -125,10 +135,13 @@ export default function HomeScreen() {
     }
     setCap(parsed);
     setModalVisible(false);
+    if (userId === null) return;
+    setBudgetError('');
     try {
-      await AsyncStorage.setItem(STORAGE_KEY, String(parsed));
+      await setDoc(doc(db, 'users', userId, 'settings', 'budget'), { cap: parsed }, { merge: true });
     } catch (error) {
       console.log('Could not save budget cap:', error);
+      setBudgetError('Could not save your budget cap. Please try again.');
     }
   }
 
@@ -155,9 +168,17 @@ export default function HomeScreen() {
             <Icon name="notifications" size={22} color="#404944" />
             <View className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full border-2 border-surface bg-error" />
           </Pressable>
-          <View className="h-8 w-8 items-center justify-center rounded-full bg-primary">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Log out"
+            onPress={() => {
+              logOut().catch((error) => console.log('Could not log out:', error));
+            }}
+            hitSlop={8}
+            className="h-8 w-8 items-center justify-center rounded-full bg-primary active:bg-primary-container"
+          >
             <Icon name="person" size={18} color="#ffffff" />
-          </View>
+          </Pressable>
         </View>
       </View>
 
@@ -172,6 +193,9 @@ export default function HomeScreen() {
                 <Text className="font-sans text-[12px] text-on-surface-variant">Total Cap:</Text>
                 <Text className="font-jakarta-bold text-[14px] text-primary">{formatRupiah(cap)}</Text>
               </View>
+              {budgetError !== '' ? (
+                <Text className="mt-1 font-sans text-[11px] text-error">{budgetError}</Text>
+              ) : null}
             </View>
             <Pressable
               accessibilityRole="button"

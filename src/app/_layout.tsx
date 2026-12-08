@@ -2,9 +2,42 @@ import { useFonts } from 'expo-font';
 import { SplashScreen, Stack } from 'expo-router';
 import { useEffect } from 'react';
 import '../../global.css';
+import { AuthProvider, useAuth } from '../context/AuthContext';
 import { FinanceProvider } from '../context/FinanceContext';
 
 SplashScreen.preventAutoHideAsync();
+
+function RootNavigator() {
+  const { user, initializing } = useAuth();
+
+  useEffect(() => {
+    if (!initializing) {
+      SplashScreen.hideAsync();
+    }
+  }, [initializing]);
+
+  if (initializing) return null;
+
+  const isSignedIn = user !== null;
+
+  return (
+    <FinanceProvider userId={user?.uid ?? null}>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Protected guard={isSignedIn} redirectTo="/">
+          <Stack.Screen name="home" />
+          <Stack.Screen name="expense-income" />
+          <Stack.Screen name="category-spending" />
+          <Stack.Screen name="debt-tracker" />
+        </Stack.Protected>
+        <Stack.Protected guard={!isSignedIn} redirectTo="/home">
+          <Stack.Screen name="index" />
+          <Stack.Screen name="sign-up" />
+          <Stack.Screen name="forgot-password" />
+        </Stack.Protected>
+      </Stack>
+    </FinanceProvider>
+  );
+}
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
@@ -17,17 +50,11 @@ export default function RootLayout() {
     if (error) throw error;
   }, [error]);
 
-  useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded]);
-
   if (!loaded) return null;
 
   return (
-    <FinanceProvider>
-      <Stack screenOptions={{ headerShown: false }} />
-    </FinanceProvider>
+    <AuthProvider>
+      <RootNavigator />
+    </AuthProvider>
   );
 }

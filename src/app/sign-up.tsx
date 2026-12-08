@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import Icon from '../components/Icon';
+import { useAuth } from '../context/AuthContext';
 
 const PATHS = {
   mail: 'M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm320-280L160-640v400h640v-400L480-440Zm0-80 320-200H160l320 200ZM160-640v-80 480-400Z',
@@ -99,6 +100,9 @@ export default function SignUp() {
   const [hidePassword, setHidePassword] = useState(true);
   const [hideConfirm, setHideConfirm] = useState(true);
   const [submitted, setSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const { signUp } = useAuth();
 
   const goToLogin = () => router.replace('/');
 
@@ -143,14 +147,24 @@ export default function SignUp() {
     [errors],
   );
 
-  // Reveal a message only once the user has typed in that field, or after trying to submit.
   const visibleError = (message: string | null, value: string) =>
     message !== null && (submitted || value.trim().length > 0) ? message : undefined;
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     setSubmitted(true);
-    if (!isValid) return;
-    goToLogin();
+    setSubmitError('');
+    if (!isValid || isSubmitting) return;
+
+    setIsSubmitting(true);
+    try {
+      await signUp(fullName, email, password);
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error ? error.message : 'Could not create your account. Please try again.',
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -233,13 +247,22 @@ export default function SignUp() {
                 error={visibleError(errors.confirmPassword, confirmPassword)}
               />
 
+              {submitError !== '' ? (
+                <Text accessibilityRole="alert" className="font-sans text-[11px] text-error">
+                  {submitError}
+                </Text>
+              ) : null}
+
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ disabled: !isValid }}
+                accessibilityState={{ disabled: !isValid || isSubmitting, busy: isSubmitting }}
+                disabled={isSubmitting}
                 onPress={handleSubmit}
-                className={`mt-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-4 py-3 shadow-md active:bg-primary-container ${isValid ? '' : 'opacity-50'}`}
+                className={`mt-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-4 py-3 shadow-md active:bg-primary-container ${isValid && !isSubmitting ? '' : 'opacity-50'}`}
               >
-                <Text className="font-jakarta-semibold text-[14px] text-on-primary">Sign Up</Text>
+                <Text className="font-jakarta-semibold text-[14px] text-on-primary">
+                  {isSubmitting ? 'Creating account…' : 'Sign Up'}
+                </Text>
                 <Glyph d={PATHS.arrowForward} color="#ffffff" />
               </Pressable>
             </View>
