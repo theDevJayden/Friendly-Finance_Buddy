@@ -1,3 +1,14 @@
+# Firebase
+User Dummy 1
+email : jardel@gmail.com
+password : jardel000
+
+User Dummy 2
+email : jayden@gmail.com
+password : jayden000
+
+Video Demo Firebase : https://drive.google.com/file/d/1HCpB0gMHRH96SR_Tpla9DMwtKV76ToJ9/view?usp=sharing
+
 # React Native
 
 React Native adalah framework yang dikembangkan oleh Facebook. Ia bersifat hybrid, jadi bisa dipakai di beberapa perangkat seperti IoS, Android, dan web. React menggabungkan JavaScript/TypeScript dengan React. React Native tidak mengubah kode JavaScript/TypeScript menjadi sebuah code native (Code native berarti hanya bisa jalan di satu perangkat), namun ia menjalankan JavaScript/TypeScript di samping UI Native secara berdampingan.
