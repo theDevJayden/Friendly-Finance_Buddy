@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -37,6 +37,7 @@ type FieldProps = {
   onToggleSecure?: () => void;
   keyboardType?: 'default' | 'email-address';
   autoCapitalize?: 'none' | 'words';
+  error?: string;
 };
 
 function Field({
@@ -49,6 +50,7 @@ function Field({
   onToggleSecure,
   keyboardType = 'default',
   autoCapitalize = 'none',
+  error,
 }: FieldProps) {
   const hasToggle = onToggleSecure !== undefined;
   return (
@@ -82,6 +84,9 @@ function Field({
           </Pressable>
         ) : null}
       </View>
+      {error ? (
+        <Text className="font-sans text-[11px] text-[#ba1a1a]">{error}</Text>
+      ) : null}
     </View>
   );
 }
@@ -93,8 +98,60 @@ export default function SignUp() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [hidePassword, setHidePassword] = useState(true);
   const [hideConfirm, setHideConfirm] = useState(true);
+  const [submitted, setSubmitted] = useState(false);
 
   const goToLogin = () => router.replace('/');
+
+  const trimmedName = fullName.trim();
+  const trimmedEmail = email.trim();
+
+  const passwordHasLength = password.length >= 8;
+  const passwordHasLetter = /[A-Za-z]/.test(password);
+  const passwordHasNumber = /[0-9]/.test(password);
+  const passwordHasMix = passwordHasLetter && passwordHasNumber;
+  const emailIsValid = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(trimmedEmail);
+
+  const errors = useMemo(
+    () => ({
+      fullName: trimmedName.length === 0 ? 'Full name is required.' : null,
+      email:
+        trimmedEmail.length === 0
+          ? 'Email address is required.'
+          : emailIsValid
+            ? null
+            : 'Enter a valid email address (e.g. name@example.com).',
+      password:
+        password.length === 0
+          ? 'Password is required.'
+          : !passwordHasLength
+            ? 'Password must be at least 8 characters.'
+            : passwordHasMix
+              ? null
+              : 'Password must contain both letters and numbers.',
+      confirmPassword:
+        confirmPassword.length === 0
+          ? 'Please re-enter your password.'
+          : confirmPassword === password
+            ? null
+            : 'Passwords do not match.',
+    }),
+    [trimmedName, trimmedEmail, emailIsValid, password, passwordHasLength, passwordHasMix, confirmPassword],
+  );
+
+  const isValid = useMemo(
+    () => !errors.fullName && !errors.email && !errors.password && !errors.confirmPassword,
+    [errors],
+  );
+
+  // Reveal a message only once the user has typed in that field, or after trying to submit.
+  const visibleError = (message: string | null, value: string) =>
+    message !== null && (submitted || value.trim().length > 0) ? message : undefined;
+
+  const handleSubmit = () => {
+    setSubmitted(true);
+    if (!isValid) return;
+    goToLogin();
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-[#f8fafc]">
@@ -132,6 +189,7 @@ export default function SignUp() {
                 onChangeText={setFullName}
                 placeholder="e.g. Maya Singh"
                 autoCapitalize="words"
+                error={visibleError(errors.fullName, fullName)}
               />
               <Field
                 label="Email Address"
@@ -140,6 +198,7 @@ export default function SignUp() {
                 onChangeText={setEmail}
                 placeholder="name@email.com"
                 keyboardType="email-address"
+                error={visibleError(errors.email, email)}
               />
               <Field
                 label="Password"
@@ -149,7 +208,20 @@ export default function SignUp() {
                 placeholder="Create strong password"
                 secure={hidePassword}
                 onToggleSecure={() => setHidePassword((hidden) => !hidden)}
+                error={visibleError(errors.password, password)}
               />
+              <View className="gap-0.5 px-1">
+                <Text
+                  className={`font-sans text-[11px] ${passwordHasLength ? 'text-[#006c4a]' : 'text-[#ba1a1a]'}`}
+                >
+                  Minimum 8 characters
+                </Text>
+                <Text
+                  className={`font-sans text-[11px] ${passwordHasMix ? 'text-[#006c4a]' : 'text-[#ba1a1a]'}`}
+                >
+                  Letters & Numbers
+                </Text>
+              </View>
               <Field
                 label="Confirm Password"
                 icon={<Glyph d={PATHS.lockReset} />}
@@ -158,12 +230,14 @@ export default function SignUp() {
                 placeholder="Re-enter your password"
                 secure={hideConfirm}
                 onToggleSecure={() => setHideConfirm((hidden) => !hidden)}
+                error={visibleError(errors.confirmPassword, confirmPassword)}
               />
 
               <Pressable
                 accessibilityRole="button"
-                onPress={goToLogin}
-                className="mt-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-4 py-3 shadow-md active:bg-primary-container"
+                accessibilityState={{ disabled: !isValid }}
+                onPress={handleSubmit}
+                className={`mt-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-4 py-3 shadow-md active:bg-primary-container ${isValid ? '' : 'opacity-50'}`}
               >
                 <Text className="font-jakarta-semibold text-[14px] text-on-primary">Sign Up</Text>
                 <Glyph d={PATHS.arrowForward} color="#ffffff" />
